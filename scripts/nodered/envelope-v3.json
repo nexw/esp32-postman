@@ -1,0 +1,315 @@
+[
+    {
+        "id": "f3a0000000000001",
+        "type": "tab",
+        "label": "envelope-v3-gateway",
+        "disabled": false,
+        "info": "Protocol v3 gateway: POST /relay -> task over WS; result/hello/hb -> registry + HTTP reply + results history. GET /devices, GET /health, GET /results. State lives in flow context (devices, pending, results); the device is stateless."
+    },
+    {
+        "id": "f3a0000000000002",
+        "type": "websocket-listener",
+        "z": "f3a0000000000001",
+        "name": "envelope v3 listener",
+        "path": "envelope/v3",
+        "wholemsg": false
+    },
+    {
+        "id": "f3a0000000000003",
+        "type": "http in",
+        "z": "f3a0000000000001",
+        "name": "POST /relay",
+        "url": "/relay",
+        "method": "post",
+        "upload": false,
+        "skipBodyParsing": false,
+        "swaggerDoc": "",
+        "x": 100,
+        "y": 100,
+        "wires": [
+            [
+                "f3a0000000000004"
+            ]
+        ]
+    },
+    {
+        "id": "f3a0000000000004",
+        "type": "function",
+        "z": "f3a0000000000001",
+        "name": "relay-validate",
+        "func": "const body = msg.payload;\nif (!body || typeof body !== 'object' || Array.isArray(body)\n    || typeof body.device_id !== 'string' || body.device_id.length === 0) {\n    msg.statusCode = 400;\n    msg.payload = {ok:false, error:'bad_request'};\n    return [null, msg];\n}\nconst http = body.http;\nif (!http || typeof http !== 'object' || Array.isArray(http)\n    || typeof http.method !== 'string' || typeof http.url !== 'string') {\n    msg.statusCode = 400;\n    msg.payload = {ok:false, error:'bad_request'};\n    return [null, msg];\n}\nmsg.relay = {device_id: body.device_id, http: http};\nreturn [msg, null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 290,
+        "y": 100,
+        "wires": [
+            [
+                "f3a0000000000005"
+            ],
+            [
+                "f3a0000000000010"
+            ]
+        ]
+    },
+    {
+        "id": "f3a0000000000005",
+        "type": "function",
+        "z": "f3a0000000000001",
+        "name": "gateway-send",
+        "func": "const relay = msg.relay || {};\nconst did = relay.device_id;\nconst http = relay.http || {};\nconst method = String(http.method || '').toUpperCase();\nconst url = String(http.url || '');\nconst allowed = ['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'];\nif (allowed.indexOf(method) < 0) {\n    msg.statusCode = 400;\n    msg.payload = {ok:false, error:'unsupported_method'};\n    return [null, msg];\n}\nif (!(url.startsWith('http://') || url.startsWith('https://'))) {\n    msg.statusCode = 400;\n    msg.payload = {ok:false, error:'bad_url'};\n    return [null, msg];\n}\nconst timeout = Number.isFinite(http.timeout_ms)\n    ? Math.max(500, Math.min(120000, http.timeout_ms)) : 10000;\nlet bodyText;\nif (http.body !== undefined && http.body !== null) {\n    bodyText = typeof http.body === 'string' ? http.body : JSON.stringify(http.body);\n    if (bodyText.length > 16384) {\n        msg.statusCode = 413;\n        msg.payload = {ok:false, error:'too_large'};\n        return [null, msg];\n    }\n}\nconst devs = flow.get('devices') || {};\nconst rec = devs[did];\nif (!rec || rec.status !== 'online' || !rec.session) {\n    msg.statusCode = 503;\n    msg.payload = {ok:false, error:'device_offline', device_id:did};\n    return [null, msg];\n}\nconst pending = flow.get('pending') || {};\nfor (const key in pending) {\n    if (pending[key].device_id === did) {\n        msg.statusCode = 429;\n        msg.payload = {ok:false, error:'device_busy', device_id:did};\n        return [null, msg];\n    }\n}\nconst id = 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);\nconst frame = {v:3, type:'task', id:id, http:{method:method, url:url}};\nif (http.headers && typeof http.headers === 'object' && !Array.isArray(http.headers)) {\n    frame.http.headers = http.headers;\n}\nif (bodyText !== undefined) {\n    frame.http.body = bodyText;\n}\nframe.http.timeout_ms = timeout;\npending[id] = {device_id:did, msg:msg, sent_at:Date.now(), due_at:Date.now() + timeout + 2000};\nflow.set('pending', pending);\nmsg._session = {type:'websocket', id:rec.session};\nmsg.payload = JSON.stringify(frame);\nmsg.request_id = id;\nreturn [msg, null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 500,
+        "y": 100,
+        "wires": [
+            [
+                "f3a0000000000006"
+            ],
+            [
+                "f3a0000000000010"
+            ]
+        ]
+    },
+    {
+        "id": "f3a0000000000006",
+        "type": "websocket out",
+        "z": "f3a0000000000001",
+        "name": "push task to device",
+        "server": "f3a0000000000002",
+        "client": "",
+        "x": 740,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "f3a0000000000007",
+        "type": "websocket in",
+        "z": "f3a0000000000001",
+        "name": "device frames",
+        "server": "f3a0000000000002",
+        "client": "",
+        "x": 120,
+        "y": 240,
+        "wires": [
+            [
+                "f3a0000000000008"
+            ]
+        ]
+    },
+    {
+        "id": "f3a0000000000008",
+        "type": "function",
+        "z": "f3a0000000000001",
+        "name": "ws-gateway",
+        "func": "let m;\ntry { m = JSON.parse(msg.payload); } catch (e) {\n    return [{payload:{topic:'up:bad_json'}}, null];\n}\nif (!m || m.v !== 3) {\n    return [{payload:{topic:'up:bad_version', v:m && m.v}}, null];\n}\nconst now = Date.now();\nconst devs = flow.get('devices') || {};\nconst pending = flow.get('pending') || {};\nlet evt = null;\nconst replies = [];\nif (m.type === 'hello') {\n    const prev = devs[m.device_id];\n    const session = (msg._session && msg._session.id) || null;\n    if (prev && prev.session && prev.session !== session) {\n        for (const rid in pending) {\n            if (pending[rid].device_id === m.device_id) {\n                const p = pending[rid];\n                delete pending[rid];\n                p.msg.statusCode = 502;\n                p.msg.payload = {ok:false, request_id:rid, device_id:m.device_id, error:'device_reconnected'};\n                replies.push(p.msg);\n                const rhist = flow.get('results') || [];\n                rhist.push({ts:now, device_id:m.device_id, id:rid, status:0, error:'device_reconnected', ms:Math.max(0, now - (p.sent_at || now)), truncated:false});\n                while (rhist.length > 50) { rhist.shift(); }\n                flow.set('results', rhist);\n            }\n        }\n        flow.set('pending', pending);\n    }\n    devs[m.device_id] = {session:session, status:'online', last_seen:now,\n                         fw:m.fw || '', ip:m.ip || ''};\n    flow.set('devices', devs);\n    evt = {topic:'hello', device_id:m.device_id, fw:m.fw, ip:m.ip};\n} else if (m.type === 'hb') {\n    const rec = devs[m.device_id];\n    if (rec) {\n        rec.last_seen = now;\n        rec.status = 'online';\n        rec.rssi = m.rssi;\n        rec.heap_free = m.heap_free;\n        rec.uptime_s = m.uptime_s;\n        flow.set('devices', devs);\n        evt = {topic:'hb', device_id:m.device_id, rssi:m.rssi, heap_free:m.heap_free, uptime_s:m.uptime_s};\n    } else {\n        evt = {topic:'up:hb_unknown', device_id:m.device_id};\n    }\n} else if (m.type === 'result') {\n    const p = m.id && pending[m.id];\n    if (!p) {\n        evt = {topic:'up:result_unmatched', id:m.id, status:m.status, error:m.error};\n    } else {\n        delete pending[m.id];\n        flow.set('pending', pending);\n        const reply = p.msg;\n        const ms = Math.max(0, now - (p.sent_at || now));\n        evt = {topic:'result', device_id:p.device_id, id:m.id, status:m.status || 0, error:(m.status && m.status > 0) ? '' : (m.error || 'device_error'), ms:ms, truncated:!!m.truncated};\n        const hist = flow.get('results') || [];\n        hist.push({ts:now, device_id:p.device_id, id:m.id, status:m.status || 0, error:(m.status && m.status > 0) ? '' : (m.error || 'device_error'), ms:ms, truncated:!!m.truncated});\n        while (hist.length > 50) { hist.shift(); }\n        flow.set('results', hist);\n        if (m.status && m.status > 0) {\n            reply.statusCode = 200;\n            reply.payload = {ok:true, request_id:m.id, device_id:p.device_id,\n                             status:m.status, headers:Array.isArray(m.headers) ? m.headers : [],\n                             body:parseBody(m.body), truncated:!!m.truncated};\n        } else {\n            reply.statusCode = errorStatus(m.error);\n            reply.payload = {ok:false, request_id:m.id, device_id:p.device_id,\n                             error:m.error || 'device_error', status:0};\n        }\n        replies.push(reply);\n    }\n} else {\n    evt = {topic:'up:unknown_type', type:m.type};\n}\nreturn [evt ? {payload:evt} : null, replies.length ? replies : null];\n\nfunction parseBody(b) {\n    if (typeof b === 'string' && b) {\n        try { return JSON.parse(b); } catch (e) { return b; }\n    }\n    return b;\n}\nfunction errorStatus(e) {\n    if (e === 'busy') return 429;\n    if (e === 'timeout') return 504;\n    if (e === 'too_large') return 413;\n    return 502;\n}",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 240,
+        "wires": [
+            [
+                "f3a0000000000009"
+            ],
+            [
+                "f3a0000000000010"
+            ]
+        ]
+    },
+    {
+        "id": "f3a0000000000009",
+        "type": "debug",
+        "z": "f3a0000000000001",
+        "name": "ws events",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 620,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "f3a000000000000a",
+        "type": "http in",
+        "z": "f3a0000000000001",
+        "name": "GET /devices",
+        "url": "/devices",
+        "method": "get",
+        "upload": false,
+        "skipBodyParsing": false,
+        "swaggerDoc": "",
+        "x": 100,
+        "y": 340,
+        "wires": [
+            [
+                "f3a000000000000b"
+            ]
+        ]
+    },
+    {
+        "id": "f3a000000000000b",
+        "type": "function",
+        "z": "f3a0000000000001",
+        "name": "devices-list",
+        "func": "const devs = flow.get('devices') || {};\nconst list = [];\nfor (const id in devs) {\n    const r = devs[id];\n    list.push({device_id:id, status:r.status, last_seen:r.last_seen,\n               fw:r.fw, ip:r.ip, rssi:r.rssi,\n               heap_free:r.heap_free, uptime_s:r.uptime_s});\n}\nmsg.statusCode = 200;\nmsg.payload = {ok:true, devices:list};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 300,
+        "y": 340,
+        "wires": [
+            [
+                "f3a0000000000010"
+            ]
+        ]
+    },
+    {
+        "id": "f3a000000000000c",
+        "type": "http in",
+        "z": "f3a0000000000001",
+        "name": "GET /health",
+        "url": "/health",
+        "method": "get",
+        "upload": false,
+        "skipBodyParsing": false,
+        "swaggerDoc": "",
+        "x": 100,
+        "y": 420,
+        "wires": [
+            [
+                "f3a000000000000d"
+            ]
+        ]
+    },
+    {
+        "id": "f3a000000000000d",
+        "type": "function",
+        "z": "f3a0000000000001",
+        "name": "health",
+        "func": "const devs = flow.get('devices') || {};\nconst pending = flow.get('pending') || {};\nlet online = 0;\nfor (const id in devs) {\n    if (devs[id].status === 'online') online++;\n}\nlet started = flow.get('gw_started_at');\nif (!started) {\n    started = Date.now();\n    flow.set('gw_started_at', started);\n}\nmsg.statusCode = 200;\nmsg.payload = {ok:true, devices:Object.keys(devs).length, online:online,\n               pending:Object.keys(pending).length,\n               uptime_s:Math.floor((Date.now() - started) / 1000)};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 280,
+        "y": 420,
+        "wires": [
+            [
+                "f3a0000000000010"
+            ]
+        ]
+    },
+    {
+        "id": "f3a000000000000e",
+        "type": "inject",
+        "z": "f3a0000000000001",
+        "name": "sweep 2s",
+        "props": [],
+        "repeat": "2",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "sweep",
+        "payload": "",
+        "payloadType": "date",
+        "x": 100,
+        "y": 500,
+        "wires": [
+            [
+                "f3a000000000000f"
+            ]
+        ]
+    },
+    {
+        "id": "f3a000000000000f",
+        "type": "function",
+        "z": "f3a0000000000001",
+        "name": "sweep-gateway",
+        "func": "const pending = flow.get('pending') || {};\nconst devs = flow.get('devices') || {};\nconst now = Date.now();\nconst out = [];\nfor (const rid in pending) {\n    const p = pending[rid];\n    if (now > p.due_at) {\n        delete pending[rid];\n        p.msg.statusCode = 504;\n        p.msg.payload = {ok:false, request_id:rid, device_id:p.device_id, error:'timeout'};\n        out.push(p.msg);\n        const hist = flow.get('results') || [];\n        hist.push({ts:now, device_id:p.device_id, id:rid, status:0, error:'timeout', ms:Math.max(0, now - (p.sent_at || now)), truncated:false});\n        while (hist.length > 50) { hist.shift(); }\n        flow.set('results', hist);\n    }\n}\nflow.set('pending', pending);\nlet changed = false;\nfor (const id in devs) {\n    const r = devs[id];\n    if (r.status === 'online' && (now - r.last_seen) > 90000) {\n        r.status = 'offline';\n        changed = true;\n    }\n}\nif (changed) flow.set('devices', devs);\nreturn out.length ? out : null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 300,
+        "y": 500,
+        "wires": [
+            [
+                "f3a0000000000010"
+            ]
+        ]
+    },
+    {
+        "id": "f3a0000000000010",
+        "type": "http response",
+        "z": "f3a0000000000001",
+        "name": "reply to caller",
+        "statusCode": "",
+        "headers": {
+            "Content-Type": "application/json"
+        },
+        "x": 760,
+        "y": 400,
+        "wires": []
+    },
+    {
+        "id": "f3a0000000000013",
+        "type": "http in",
+        "z": "f3a0000000000001",
+        "name": "GET /results",
+        "url": "/results",
+        "method": "get",
+        "upload": false,
+        "skipBodyParsing": false,
+        "swaggerDoc": "",
+        "x": 100,
+        "y": 580,
+        "wires": [
+            [
+                "f3a0000000000014"
+            ]
+        ]
+    },
+    {
+        "id": "f3a0000000000014",
+        "type": "function",
+        "z": "f3a0000000000001",
+        "name": "results-list",
+        "func": "const q = (msg.req && msg.req.query) || {};\nlet lim = parseInt(q.limit, 10);\nif (!Number.isFinite(lim) || lim < 1) { lim = 20; }\nif (lim > 50) { lim = 50; }\nconst hist = flow.get('results') || [];\nmsg.statusCode = 200;\nmsg.payload = {ok:true, count:hist.length, results:hist.slice(-lim).reverse()};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 300,
+        "y": 580,
+        "wires": [
+            [
+                "f3a0000000000010"
+            ]
+        ]
+    }
+]

@@ -1,0 +1,5 @@
+# ESP32-Postman partition table (4MB flash, ESP32-C3)
+# Single app slot, no OTA, no SPIFFS: the device is stateless.
+# Name,   Type, SubType, Offset,   Size,    Flags
+nvs,      data, nvs,     0x9000,   0x4000,
+app0,     app,  factory, 0x10000,  0x3f0000,

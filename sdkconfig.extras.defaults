@@ -1,0 +1,8 @@
+# Extras bundle for: idf.py -B build-extras -D SDKCONFIG=sdkconfig.extras \
+#   -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.extras.defaults" build
+CONFIG_PM_EXTRAS_ENABLE=y
+CONFIG_PM_NTP_ENABLE=y
+CONFIG_LWIP_SNTP_MAX_SERVERS=3
+CONFIG_HEALTH_LED_ENABLE=y
+CONFIG_HEALTH_LED_GPIO=48
+CONFIG_PM_GPIO_EVT_ENABLE=y

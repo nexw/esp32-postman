@@ -1,0 +1,27 @@
+# ESP-IDF build artifacts
+build/
+build-*/
+sdkconfig
+sdkconfig.old
+sdkconfig.extras
+sdkconfig.c3
+managed_components/
+dependencies.lock
+
+# Python
+__pycache__/
+*.pyc
+
+# Provisioning output
+nvs.bin
+
+# Serial capture
+serial_log*.txt
+
+# IDE
+.vscode/
+.idea/
+.qoder/
+
+# macOS
+.DS_Store

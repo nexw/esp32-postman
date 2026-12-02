@@ -1,0 +1,7 @@
+# ESP32-C3 4MB overrides for:
+# idf.py -B build-c3 -D SDKCONFIG=sdkconfig.c3 \
+#   -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.c3.defaults" build
+CONFIG_IDF_TARGET="esp32c3"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_c3.csv"

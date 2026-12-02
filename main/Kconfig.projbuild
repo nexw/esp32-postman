@@ -1,0 +1,162 @@
+menu "ESP32 Postman WS Configuration"
+
+    config PM_EXTRAS_ENABLE
+        bool "Build optional extras (AP provisioning, LED, NTP, GPIO events)"
+        default n
+        help
+            When disabled (default) the firmware is the minimal core:
+            Wi-Fi STA + WS link + single-flight HTTP executor. Configure via
+            scripts/provision_nvs.py or a pre-built NVS image.
+            Enable to compile AP provisioning, the WS2812 status LED, SNTP and
+            GPIO switch event input. Extras add flash/RAM and peripheral deps.
+
+    config PM_WIFI_SSID
+        string "WiFi SSID"
+        default ""
+        help
+            WiFi network name. NVS key 'cfg/wifi_ssid' overrides at runtime
+            (written by scripts/provision_nvs.py or AP web provisioning).
+
+    config PM_WIFI_PSK
+        string "WiFi Password"
+        default ""
+        help
+            WiFi password. NVS key 'cfg/wifi_psk' overrides at runtime.
+
+    config PM_WS_URL
+        string "Envelope WebSocket URL"
+        default ""
+        help
+            Full ws:// or wss:// URL of the envelope server, e.g.
+            ws://192.168.1.10:1880/envelope/v3. NVS key 'cfg/ws_url' overrides.
+            Empty = WS link stays down (logs a hint).
+
+    config PM_WS_TOKEN
+        string "Envelope auth token (optional)"
+        default ""
+        help
+            Sent as 'Authorization: Bearer <token>' in the WS upgrade
+            handshake when non-empty. NVS key 'cfg/ws_token' overrides.
+
+    config PM_WS_TLS_SKIP_VERIFY
+        bool "Skip TLS certificate verification (wss / https targets)"
+        default y
+        help
+            For LAN IP / self-signed servers. Kept as a Kconfig default;
+            runtime override key 'cfg/tls_skip'. Production with public
+            certificates should set this to 'n' and rely on the CA store.
+
+    config PM_NTP_ENABLE
+        bool "Enable NTP time sync (extras)"
+        depends on PM_EXTRAS_ENABLE
+        default y
+        help
+            Starts SNTP after Wi-Fi is up. The core protocol emits no
+            timestamps; NTP is only useful for TLS certificate validation
+            and debug logs.
+
+    config PM_HTTP_TIMEOUT_MS
+        int "Default HTTP task timeout (ms)"
+        default 10000
+        range 500 120000
+        help
+            Per-task network timeout when the task does not carry
+            http.timeout_ms. 0 is not allowed (would disable the watchdog).
+
+    config PM_HTTP_RESP_BODY_MAX
+        int "Max HTTP response body kept (bytes)"
+        default 8192
+        range 512 65536
+        help
+            Response bodies larger than this are truncated and the result
+            frame carries truncated:true.
+
+    config PM_PROV_AP_PSK
+        string "AP provisioning password (empty = open AP)"
+        depends on PM_EXTRAS_ENABLE
+        default ""
+        help
+            Password of the provisioning softAP. Empty means open AP.
+            When set it must be at least 8 characters.
+
+    config PM_PROV_BTN_GPIO
+        int "Provisioning button GPIO"
+        depends on PM_EXTRAS_ENABLE
+        default 0
+        help
+            BOOT button on YD-ESP32-23 (ESP32-S3-DevKitC-1 clone) is GPIO0,
+            pressed = low. Long press (PM_PROV_BTN_HOLD_MS) enters the AP
+            provisioning mode while running.
+
+    config PM_PROV_BTN_HOLD_MS
+        int "Provisioning button hold time (ms)"
+        depends on PM_EXTRAS_ENABLE
+        default 5000
+        range 1000 30000
+
+    config PM_PROV_STA_FAILS
+        int "STA failures before AP fallback"
+        depends on PM_EXTRAS_ENABLE
+        default 3
+        range 1 10
+        help
+            Consecutive 15s windows without an IP trigger the AP
+            provisioning fallback.
+
+    config HEALTH_LED_ENABLE
+        bool "Enable health LED (WS2812 RGB)"
+        depends on PM_EXTRAS_ENABLE
+        default y
+        help
+            Enable on-board WS2812 RGB status LED.
+
+    config HEALTH_LED_GPIO
+        int "Health LED GPIO"
+        default 48
+        depends on HEALTH_LED_ENABLE
+        help
+            GPIO of the WS2812 data line.
+            YD-ESP32-23 (ESP32-S3-DevKitC-1 clone): RGB LED on GPIO48.
+            Official ESP32-S3-DevKitC-1: GPIO38.
+
+    config PM_GPIO_EVT_ENABLE
+        bool "Enable GPIO switch event input (extras)"
+        depends on PM_EXTRAS_ENABLE
+        default y
+        help
+            Reads a set of toggle-switch GPIO inputs (internal pull-up,
+            switch to GND = level 0) and reports level changes up as v3
+            gpio frames (type:"gpio", events[]).
+            Physical pins are reported; their business meaning lives on
+            the envelope (Node-RED) side, never in the firmware.
+
+    config PM_GPIO_SW_PINS
+        string "GPIO switch input pins (comma separated)"
+        default "4,5,6,7"
+        depends on PM_GPIO_EVT_ENABLE
+        help
+            Comma-separated GPIO numbers read as switch inputs, e.g.
+            "4,5,6,7". Avoid strapping pins 0/3/45/46, USB 19/20,
+            UART 43/44 and the LED pin (default 48); on ESP32-S3-WROOM-1
+            with octal flash/PSRAM the 26-37 range is module-internal.
+            NVS key 'cfg/gpio_sw' overrides (string, same format).
+
+    config PM_GPIO_DEBOUNCE_MS
+        int "GPIO switch debounce time (ms)"
+        default 20
+        range 5 500
+        depends on PM_GPIO_EVT_ENABLE
+        help
+            A level must hold this long before an edge is reported.
+            NVS key 'cfg/gpio_db' overrides.
+
+    config PM_GPIO_COALESCE_MS
+        int "GPIO event coalescing window (ms)"
+        default 100
+        range 10 2000
+        depends on PM_GPIO_EVT_ENABLE
+        help
+            Multiple switches toggled within this window are merged into
+            one gpio frame (up to 8 entries). NVS key 'cfg/gpio_co' overrides.
+
+endmenu

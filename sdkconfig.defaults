@@ -1,0 +1,36 @@
+# ---- Target & flash ----
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="8MB"
+
+# ---- Partition table: dual OTA app slots, no SPIFFS (stateless device) ----
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# ---- Main task stack ----
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# ---- ESP32 Postman WS app config (Kconfig.projbuild) ----
+# TEMP: empty on purpose for M4 on-board provisioning test (boots into AP).
+CONFIG_PM_WIFI_SSID=""
+CONFIG_PM_WIFI_PSK=""
+
+# Envelope WS URL: the dev PC running Node-RED / scripts/ws_fake_device_v3.py
+# (point the device at that PC's LAN address; disable the PC firewall for
+# local tests)
+CONFIG_PM_WS_URL=""
+CONFIG_PM_WS_TOKEN=""
+CONFIG_PM_WS_TLS_SKIP_VERIFY=y
+
+# ---- Optional peripherals: AP provisioning, LED, NTP, GPIO events ----
+# Core build keeps these OFF. Enable the whole extras bundle with:
+#   idf.py -B build-extras -D SDKCONFIG=sdkconfig.extras build
+CONFIG_PM_EXTRAS_ENABLE=n
+
+# ---- TLS policy ----
+# "skip verification" mode (cfg/tls_skip=1) must be allowed by esp-tls,
+# otherwise wss/https without CA fails at ssl setup:
+CONFIG_ESP_TLS_INSECURE=y
+CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY=y
+# verified mode uses the built-in CA bundle (wss/https to public servers):
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
